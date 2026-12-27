@@ -1,0 +1,77 @@
+--- a/libopensles/sles_allinclusive.h
++++ b/libopensles/sles_allinclusive.h
+@@ -544,0 +545 @@
++    bool mOutputRunning, mOutputStop;
+@@ -1257,2 +1258,2 @@
+-extern void SDL_open(IEngine *thisEngine);
+-extern void SDL_close(void);
++extern bool SDL_open(IEngine *thisEngine);
++extern void SDL_close(IEngine *engine);
+--- a/libopensles/IEngine.c
++++ b/libopensles/IEngine.c
+@@ -786,0 +787 @@
++    this->mOutputRunning = this->mOutputStop = false;
+--- a/libopensles/CEngine.c
++++ b/libopensles/CEngine.c
+@@ -26,0 +27,3 @@
++#ifdef USE_SDL
++    if (!SDL_open(&this->mEngine)) return SL_RESULT_RESOURCE_ERROR;
++#endif
+@@ -30,2 +33 @@
+-    if (SL_RESULT_SUCCESS != result)
+-        return result;
++    if (SL_RESULT_SUCCESS != result) goto failed;
+@@ -37 +39,3 @@
+-        return result;
++        memset(&this->mSyncThread,0,sizeof this->mSyncThread);
++        this->mEngine.mShutdown = this->mEngine.mShutdownAck = SL_BOOLEAN_FALSE;
++        goto failed;
+@@ -38,0 +43,2 @@
++    return SL_RESULT_SUCCESS;
++failed:
+@@ -40 +46,3 @@
+-    SDL_open(&this->mEngine);
++    object_lock_exclusive(&this->mObject);
++    SDL_close(&this->mEngine);
++    object_unlock_exclusive(&this->mObject);
+@@ -42 +50 @@
+-    return SL_RESULT_SUCCESS;
++    return result;
+@@ -112 +120 @@
+-    SDL_close();
++    SDL_close(&this->mEngine);
+--- a/libopensles/OutputMixExt.h
++++ b/libopensles/OutputMixExt.h
+@@ -36,0 +37 @@
++#include "vita_mix.h"
+@@ -42 +43 @@
+-    float mGains[STEREO_CHANNELS]; ///< Copied from CAudioPlayer::mGains
++    GainRamp ramp;
+--- a/libopensles/IOutputMixExt.c
++++ b/libopensles/IOutputMixExt.c
+@@ -89,0 +90 @@
++            track->ramp.started = 0;
+@@ -99 +100 @@
+-            unsigned mask = 1 << i;
++            unsigned mask = 1u << i;
+@@ -111,0 +113 @@
++            mix_target(&track->ramp,audioPlayer->mGains[0],audioPlayer->mGains[1]);
+@@ -135,3 +136,0 @@
+-            // copy gains from audio player to track
+-            track->mGains[0] = audioPlayer->mGains[0];
+-            track->mGains[1] = audioPlayer->mGains[1];
+@@ -145,0 +145 @@
++            track->ramp.started = 0;
+@@ -217 +217 @@
+-        activeMask &= ~(1 << i);
++        activeMask &= ~(1u << i);
+@@ -239 +239 @@
+-                    mix_add(dst, source->left, source->right, track->mGains[0], track->mGains[1]);
++                    mix_voice(dst,source->left,source->right,&track->ramp);
+@@ -370 +370 @@
+-        omExt->mActiveMask |= 1 << i;
++        omExt->mActiveMask |= 1u << i;
+@@ -389,2 +389 @@
+-    track->mGains[0] = 1.0f;
+-    track->mGains[1] = 1.0f;
++    track->ramp = (GainRamp){0};

@@ -1,0 +1,113 @@
+--- a/libopensles/Vita.c
++++ b/libopensles/Vita.c
+@@ -19,0 +20 @@
++#include "vita_mix.h"
+@@ -25 +26 @@
+-uint8_t audio_buffers[SndFile_NUMBUFS][SndFile_BUFSIZE];
++uint8_t audio_buffers[SndFile_NUMBUFS][VITA_OUTPUT_BYTES];
+@@ -31 +32 @@
+-	int ch = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, SndFile_BUFSIZE / 4, &_opensles_user_freq != NULL ? _opensles_user_freq : 44100, SCE_AUDIO_OUT_MODE_STEREO);
++	int ch = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, VITA_OUTPUT_FRAMES, &_opensles_user_freq != NULL ? _opensles_user_freq : 44100, SCE_AUDIO_OUT_MODE_STEREO);
+@@ -41 +42 @@
+-		sceClibMemset(stream, 0, (size_t)SndFile_BUFSIZE);
++		sceClibMemset(stream, 0, (size_t)VITA_OUTPUT_BYTES);
+@@ -52 +53 @@
+-			IOutputMixExt_FillBuffer(OutputMixExt, stream, (SLuint32)SndFile_BUFSIZE);
++			IOutputMixExt_FillBuffer(OutputMixExt, stream, (SLuint32)VITA_OUTPUT_BYTES);
+--- a/libopensles/IOutputMixExt.c
++++ b/libopensles/IOutputMixExt.c
+@@ -19,0 +20 @@
++#include "vita_mix.h"
+@@ -33,9 +33,0 @@
+-
+-
+-/** \brief Summary of the gain, as an optimization for the mixer */
+-
+-typedef enum {
+-    GAIN_MUTE  = 0,  // mValue == 0.0f within epsilon
+-    GAIN_UNITY = 1,  // mValue == 1.0f within epsilon
+-    GAIN_OTHER = 2   // 0.0f < mValue < 1.0f
+-} Summary;
+@@ -197 +189,5 @@
+-    SLboolean mixBufferHasData = SL_BOOLEAN_FALSE;
++    if (size > VITA_OUTPUT_BYTES) {
++        memset(pBuffer, 0, size);
++        return;
++    }
++    MixFrame sum[VITA_OUTPUT_FRAMES] = {0};
+@@ -231 +226,0 @@
+-        void *dstWriter = pBuffer;
+@@ -233,17 +228 @@
+-        SLboolean trackContributedToMix = SL_BOOLEAN_FALSE;
+-        float gains[STEREO_CHANNELS];
+-        Summary summaries[STEREO_CHANNELS];
+-        unsigned channel;
+-        for (channel = 0; channel < STEREO_CHANNELS; ++channel) {
+-            float gain = track->mGains[channel];
+-            gains[channel] = gain;
+-            Summary summary;
+-            if (gain <= 0.001) {
+-                summary = GAIN_MUTE;
+-            } else if (gain >= 0.999) {
+-                summary = GAIN_UNITY;
+-            } else {
+-                summary = GAIN_OTHER;
+-            }
+-            summaries[channel] = summary;
+-        }
++        MixFrame *dst = sum;
+@@ -258,31 +237,3 @@
+-                stereo *mixBuffer = (stereo *) dstWriter;
+-                const stereo *source = (const stereo *) track->mReader;
+-                unsigned j;
+-                if (GAIN_MUTE != summaries[0] || GAIN_MUTE != summaries[1]) {
+-                    if (mixBufferHasData) {
+-                        // apply gain during add
+-                        if (GAIN_UNITY != summaries[0] || GAIN_UNITY != summaries[1]) {
+-                            for (j = 0; j < actual; j += sizeof(stereo), ++mixBuffer, ++source) {
+-                                mixBuffer->left += (short) (source->left * track->mGains[0]);
+-                                mixBuffer->right += (short) (source->right * track->mGains[1]);
+-                            }
+-                        // no gain adjustment needed, so do a simple add
+-                        } else {
+-                            for (j = 0; j < actual; j += sizeof(stereo), ++mixBuffer, ++source) {
+-                                mixBuffer->left += source->left;
+-                                mixBuffer->right += source->right;
+-                            }
+-                        }
+-                    } else {
+-                        // apply gain during copy
+-                        if (GAIN_UNITY != summaries[0] || GAIN_UNITY != summaries[1]) {
+-                            for (j = 0; j < actual; j += sizeof(stereo), ++mixBuffer, ++source) {
+-                                mixBuffer->left = (short) (source->left * track->mGains[0]);
+-                                mixBuffer->right = (short) (source->right * track->mGains[1]);
+-                            }
+-                        // no gain adjustment needed, so do a simple copy
+-                        } else {
+-                            memcpy(dstWriter, track->mReader, actual);
+-                        }
+-                    }
+-                    trackContributedToMix = SL_BOOLEAN_TRUE;
++                const stereo *source = (const stereo *)track->mReader;
++                for (unsigned j = 0; j < actual; j += sizeof(stereo), ++source, ++dst) {
++                    mix_add(dst, source->left, source->right, track->mGains[0], track->mGains[1]);
+@@ -290 +240,0 @@
+-                dstWriter = (char *) dstWriter + actual;
+@@ -342,8 +292 @@
+-            // underflow: clear out rest of partial buffer (NTH synthesize comfort noise)
+-            if (!mixBufferHasData && trackContributedToMix) {
+-                memset(dstWriter, 0, actual);
+-            }
+-            break;
+-        }
+-        if (trackContributedToMix) {
+-            mixBufferHasData = SL_BOOLEAN_TRUE;
++            break;
+@@ -353,3 +296,4 @@
+-    // No active tracks, so output silence
+-    if (!mixBufferHasData) {
+-        memset(pBuffer, 0, size);
++    stereo *out = (stereo *)pBuffer;
++    for (unsigned j = 0; j < size / sizeof(stereo); ++j) {
++        out[j].left = mix_output(sum[j].left);
++        out[j].right = mix_output(sum[j].right);

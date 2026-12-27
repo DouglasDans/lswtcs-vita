@@ -1,0 +1,34 @@
+--- a/libopensles/sles_allinclusive.h
++++ b/libopensles/sles_allinclusive.h
+@@ -220,0 +221 @@
++#include "voice.h"
+@@ -485,0 +487 @@
++    VoiceEnd voiceEnd;
+--- a/libopensles/IBufferQueue.c
++++ b/libopensles/IBufferQueue.c
+@@ -83,0 +84 @@
++            voice_cancel(&this->voiceEnd);
+@@ -199,0 +201 @@
++    voice_cancel(&this->voiceEnd);
+--- a/libopensles/IOutputMixExt.c
++++ b/libopensles/IOutputMixExt.c
+@@ -20,0 +21 @@
++#include <psp2/kernel/processmgr.h>
+@@ -68,0 +70,12 @@
++        slPlayCallback ended = NULL;
++        void *endContext = NULL;
++        IPlay *play = &audioPlayer->mPlay;
++        IBufferQueue *queue = &audioPlayer->mBufferQueue;
++        if (queue->voiceEnd.pending && voice_notify(&queue->voiceEnd,
++                sceKernelGetProcessTimeLow(), play->mState == SL_PLAYSTATE_PLAYING,
++                play->mState == SL_PLAYSTATE_PAUSED, !queue->mState.count &&
++                !queue->mClearRequested && !audioPlayer->mDestroyRequested &&
++                (play->mEventFlags & SL_PLAYEVENT_HEADATEND) && play->mCallback)) {
++            ended = play->mCallback;
++            endContext = play->mContext;
++        }
+@@ -166,0 +180 @@
++        if (ended) ended(&play->mItf, endContext, SL_PLAYEVENT_HEADATEND);
+@@ -297,0 +312,2 @@
++                    if (!bufferQueue->mState.count)
++                        voice_drained(&bufferQueue->voiceEnd, sceKernelGetProcessTimeLow());

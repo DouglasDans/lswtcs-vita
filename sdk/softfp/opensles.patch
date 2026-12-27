@@ -1,0 +1,125 @@
+diff --git a/libopensles/IBufferQueue.c b/libopensles/IBufferQueue.c
+index 240e02d..05d9460 100644
+--- a/libopensles/IBufferQueue.c
++++ b/libopensles/IBufferQueue.c
+@@ -45,3 +45 @@ static SLuint32 getAssociatedState(IBufferQueue *this)
+-#define NUM_BUFFERS 32
+-void *avail_buffers[NUM_BUFFERS] = {NULL};
+-int avail_buffers_idx = 0;
++#include "pcm.h"
+@@ -68,57 +66,10 @@ SLresult IBufferQueue_Enqueue(SLBufferQueueItf self, const void *pBuffer, SLuint
+-            int num_cycles = (&_opensles_user_freq!=NULL?_opensles_user_freq:44100) * 1000 / this->samplerate;
+-            int multiplier = 1;
+-            if (this->channels == 1)
+-                multiplier *= 2;
+-            if (this->bps == 8)
+-                multiplier *= 2;
+-            if (num_cycles != 1 || this->channels == 1 || this->bps == 8) {
+-                if (avail_buffers[avail_buffers_idx])
+-                    free(avail_buffers[avail_buffers_idx]);
+-                avail_buffers[avail_buffers_idx] = calloc(1, size * num_cycles * multiplier);
+-                if (this->bps != 8) {
+-                    if (this->channels == 2) { // PCM16 Stereo
+-                        uint32_t *src = (uint32_t *)pBuffer;
+-                        uint32_t *dst = (uint32_t *)avail_buffers[avail_buffers_idx];
+-                        for (int j = 0; j < size; j += 4) {
+-                            for (int i = 0; i < num_cycles; i++) {
+-                                dst[i] = *src;
+-                            }
+-                            src++;
+-                            dst += num_cycles;
+-                        }
+-                    } else { // PCM16 Mono
+-                        uint16_t *src = (uint16_t *)pBuffer;
+-                        uint16_t *dst = (uint16_t *)avail_buffers[avail_buffers_idx];
+-                        for (int j = 0; j < size; j += 2) {
+-                            for (int i = 0; i < num_cycles; i++) {
+-                                dst[i*2] = *src;
+-                                dst[i*2+1] = *src;
+-                            }
+-                            src++;
+-                            dst += num_cycles * 2;
+-                        }
+-                    }
+-                } else {
+-                    if (this->channels == 2) { // PCM8 Stereo
+-                        uint8_t *src = (uint8_t *)pBuffer;
+-                        int16_t *dst = (int16_t *)avail_buffers[avail_buffers_idx];
+-                        for (int j = 0; j < size; j += 2) {
+-                            for (int i = 0; i < num_cycles; i++) {
+-                                dst[i*2] = ((int16_t)src[0] - 0x80) << 8;
+-                                dst[i*2+1] = ((int16_t)src[1] - 0x80) << 8;
+-                            }
+-                            src += 2;
+-                            dst += num_cycles * 2;
+-                        }
+-                    } else { // PCM8 Mono
+-                        uint8_t *src = (uint8_t *)pBuffer;
+-                        int16_t *dst = (int16_t *)avail_buffers[avail_buffers_idx];
+-                        for (int j = 0; j < size; j++) {
+-                            for (int i = 0; i < num_cycles; i++) {
+-                                dst[i*2] = ((int16_t)*src - 0x80) << 8;
+-                                dst[i*2+1] = ((int16_t)*src - 0x80) << 8;
+-                            }
+-                            src++;
+-                            dst += num_cycles * 2;
+-                        }
+-                    }
++            int hz = &_opensles_user_freq ? _opensles_user_freq : 44100;
++            int16_t *converted = NULL;
++            uint32_t bytes = size;
++            if (this->samplerate != (uint32_t)hz * 1000 ||
++                this->channels != 2 || this->bps != 16 || (size % 4)) {
++                int rc = convert_pcm(pBuffer, size, this->samplerate, hz, this->bps,
++                                     this->channels, &converted, &bytes);
++                if (rc != 0) {
++                    result = rc == -2 ? SL_RESULT_MEMORY_FAILURE : SL_RESULT_PARAMETER_INVALID;
++                    goto unlock;
+@@ -126,2 +77 @@ SLresult IBufferQueue_Enqueue(SLBufferQueueItf self, const void *pBuffer, SLuint
+-                pBuffer = avail_buffers[avail_buffers_idx];
+-                avail_buffers_idx = (avail_buffers_idx + 1) % NUM_BUFFERS;
++                pBuffer = converted;
+@@ -128,0 +79 @@ SLresult IBufferQueue_Enqueue(SLBufferQueueItf self, const void *pBuffer, SLuint
++            oldRear->mConverted = converted;
+@@ -130 +81 @@ SLresult IBufferQueue_Enqueue(SLBufferQueueItf self, const void *pBuffer, SLuint
+-            oldRear->mSize = size * num_cycles * multiplier;
++            oldRear->mSize = bytes;
+@@ -134,0 +86 @@ SLresult IBufferQueue_Enqueue(SLBufferQueueItf self, const void *pBuffer, SLuint
++unlock:
+@@ -258,0 +211 @@ void IBufferQueue_init(void *self)
++        bufferHeader->mConverted = NULL;
+@@ -268,0 +222,4 @@ void IBufferQueue_Destroy(IBufferQueue *this)
++    if (this->mArray) {
++        for (unsigned i = 0; i <= this->mNumBuffers; ++i)
++            free(this->mArray[i].mConverted);
++    }
+diff --git a/libopensles/IEngine.c b/libopensles/IEngine.c
+index f249c18..ec28835 100644
+--- a/libopensles/IEngine.c
++++ b/libopensles/IEngine.c
+@@ -236 +236 @@ static SLresult IEngine_CreateAudioPlayer(SLEngineItf self, SLObjectItf *pPlayer
+-                            this->mBufferQueue.mArray = (BufferHeader *) malloc((this->mBufferQueue.
++                            this->mBufferQueue.mArray = (BufferHeader *) calloc(1, (this->mBufferQueue.
+@@ -361 +361 @@ static SLresult IEngine_CreateAudioRecorder(SLEngineItf self, SLObjectItf *pReco
+-                            this->mBufferQueue.mArray = (BufferHeader *) malloc((this->mBufferQueue.
++                            this->mBufferQueue.mArray = (BufferHeader *) calloc(1, (this->mBufferQueue.
+diff --git a/libopensles/IOutputMixExt.c b/libopensles/IOutputMixExt.c
+index 137b31e..75df55a 100644
+--- a/libopensles/IOutputMixExt.c
++++ b/libopensles/IOutputMixExt.c
+@@ -72,0 +73,5 @@ static SLboolean track_check(Track *track)
++            for (unsigned i = 0; i <= audioPlayer->mBufferQueue.mNumBuffers; ++i) {
++                BufferHeader *slot = &audioPlayer->mBufferQueue.mArray[i];
++                free(slot->mConverted);
++                slot->mConverted = NULL;
++            }
+@@ -282,0 +288,3 @@ void IOutputMixExt_FillBuffer(SLOutputMixExtItf self, void *pBuffer, SLuint32 si
++                    free(bufferQueue->mFront->mConverted);
++                    bufferQueue->mFront->mConverted = NULL;
++                    track->mReader = NULL;
+diff --git a/libopensles/sles_allinclusive.h b/libopensles/sles_allinclusive.h
+index ec53e57..913419f 100644
+--- a/libopensles/sles_allinclusive.h
++++ b/libopensles/sles_allinclusive.h
+@@ -218,0 +219 @@ typedef struct {
++    void *mConverted;  // Owned only by this slot.

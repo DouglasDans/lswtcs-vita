@@ -1,0 +1,70 @@
+--- a/source/utils/gpu_utils.c
++++ b/source/utils/gpu_utils.c
+@@ -26,0 +27 @@
++#include "mip_reserve.h"
+@@ -630 +631,9 @@
+-			texture_data = vgl_realloc(tex->data, tex_size);
++#ifndef HAVE_CUSTOM_HEAP
++			if (format == SCE_GXM_TEXTURE_FORMAT_ETC1_RGB && tex->data && !tex->overridden &&
++			    max_width == aligned_max_width && max_height == aligned_max_height &&
++			    max_width <= 1024 && max_height <= 1024)
++				texture_data = etc1_grow(tex->data, vgl_malloc_usable_size(tex->data), tex_size,
++				                         mip_level, max_width, max_height, vgl_realloc);
++			else
++#endif
++				texture_data = vgl_realloc(tex->data, tex_size);
+@@ -633,0 +643 @@
++				if (!texture_data) return;
+@@ -699,0 +710,36 @@
++// Keep authored, tightly packed RGBA8 levels for square portrait-sized
++// images. Other formats, generated levels and modified font atlases use
++// the existing downscale path. Never publish an unwritten mip level.
++int gpu_upload_rgba_mip(int level, texture *tex, unsigned width, unsigned height, const void *data) {
++#if !defined(HAVE_CUSTOM_HEAP) && !defined(HAVE_TEX_CACHE)
++    if (!data || !tex->data || tex->status!=TEX_VALID || tex->overridden ||
++        level!=tex->mip_count || level<1 ||
++        sceGxmTextureGetFormat(&tex->gxm_tex)!=SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR) return 0;
++#ifndef TEXTURES_SPEEDHACK
++    if (tex->last_frame!=OBJ_NOT_USED) return 0;
++#endif
++    unsigned base=sceGxmTextureGetWidth(&tex->gxm_tex);
++    RgbaMip layout;
++    if (!rgba_mip_layout(&layout,base,sceGxmTextureGetHeight(&tex->gxm_tex),level,width,height)) return 0;
++    void *dst=tex->data;
++    if (level==1) {
++        dst=vgl_realloc(tex->data,layout.total);
++        if (!dst) {
++            dst=gpu_alloc_mapped(layout.total,VGL_MEM_MAIN);
++            if (!dst) return 1;
++            vgl_memcpy(dst,tex->data,layout.offset);
++            gpu_free_texture_data(tex);
++        }
++    } else if (vgl_malloc_usable_size(dst)<layout.total) return 0;
++    rgba_mip_copy(&layout,dst,layout.total,data);
++    tex->mip_count=level+1;
++    vglInitLinearTexture(&tex->gxm_tex,dst,SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR,
++                         base,base,tex->use_mips ? tex->mip_count : 0);
++    tex->data=dst;
++    tex->status=TEX_VALID;
++    return 1;
++#else
++    return 0;
++#endif
++}
++
+--- a/source/utils/gpu_utils.h
++++ b/source/utils/gpu_utils.h
+@@ -185,0 +186 @@
++int gpu_upload_rgba_mip(int level, texture *tex, unsigned width, unsigned height, const void *data);
+--- a/source/textures.c
++++ b/source/textures.c
+@@ -898,3 +898,6 @@
+-	else if (tex->write_cb)
+-		gpu_alloc_mipmaps(level, tex);
+-	else
++	else if (tex->write_cb) {
++		if (format!=GL_RGBA || internalFormat!=GL_RGBA || type!=GL_UNSIGNED_BYTE ||
++		    (unpack_row_len && unpack_row_len!=width) ||
++		    !gpu_upload_rgba_mip(level,tex,width,height,data))
++			gpu_alloc_mipmaps(level, tex);
++	} else

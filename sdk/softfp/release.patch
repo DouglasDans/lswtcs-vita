@@ -1,0 +1,11 @@
+--- a/libopensles/CAudioPlayer.c
++++ b/libopensles/CAudioPlayer.c
+@@ -19,0 +20,3 @@
++#if defined(LSWTCS) && defined(USE_OUTPUTMIXEXT) && !defined(USE_DEBUG)
++#include "release.h"
++#endif
+@@ -83,0 +87,4 @@
++#if defined(LSWTCS) && !defined(USE_DEBUG)
++    if (try_release_drained(this, CAudioPlayer_GetOutputMix(this)))
++        return true;
++#endif

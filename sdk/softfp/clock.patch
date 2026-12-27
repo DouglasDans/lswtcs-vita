@@ -1,0 +1,14 @@
+--- a/libopensles/IPlay.c
++++ b/libopensles/IPlay.c
+@@ -21,0 +22 @@
++#include "play_clock.h"
+@@ -64 +65,2 @@
+-                // fall through
++                this->mState = state;
++                break;
+@@ -68 +70 @@
+-                this->mPosition = sceKernelGetProcessTimeLow() - this->mLastTick;
++                this->mPosition = play_elapsed(this->mPosition, this->mLastTick, sceKernelGetProcessTimeLow());
+@@ -208 +210 @@
+-            this->mPosition += tick - this->mLastTick;
++            this->mPosition = play_elapsed(this->mPosition, this->mLastTick, tick);
